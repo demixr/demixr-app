@@ -6,6 +6,13 @@ import 'package:rxdart/rxdart.dart';
 import '../models/unmixed_song.dart';
 
 class SystemMediaHandler extends BaseAudioHandler {
+  static const libraryId = 'library';
+  static const _libraryFolder = MediaItem(
+    id: libraryId,
+    title: 'Library',
+    playable: false,
+  );
+
   final _libraryChanged = BehaviorSubject<Map<String, dynamic>>.seeded(
     const {},
   );
@@ -117,18 +124,22 @@ class SystemMediaHandler extends BaseAudioHandler {
   Future<List<MediaItem>> getChildren(
     String parentMediaId, [
     Map<String, dynamic>? options,
-  ]) async =>
-      parentMediaId == AudioService.browsableRootId ? _library : const [];
+  ]) async => switch (parentMediaId) {
+    AudioService.browsableRootId => const [_libraryFolder],
+    libraryId => _library,
+    _ => const [],
+  };
 
   @override
   ValueStream<Map<String, dynamic>> subscribeToChildren(String parentMediaId) =>
-      parentMediaId == AudioService.browsableRootId
+      parentMediaId == libraryId
       ? _libraryChanged
       : super.subscribeToChildren(parentMediaId);
 
   @override
-  Future<MediaItem?> getMediaItem(String mediaId) async =>
-      _library.where((item) => item.id == mediaId).firstOrNull;
+  Future<MediaItem?> getMediaItem(String mediaId) async => mediaId == libraryId
+      ? _libraryFolder
+      : _library.where((item) => item.id == mediaId).firstOrNull;
 
   @override
   Future<List<MediaItem>> search(

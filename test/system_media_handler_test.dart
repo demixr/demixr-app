@@ -27,14 +27,17 @@ void main() {
   test('the media browser reflects live library changes', () async {
     final handler = SystemMediaHandler();
     final changes = handler
-        .subscribeToChildren(AudioService.browsableRootId)
+        .subscribeToChildren(SystemMediaHandler.libraryId)
         .take(3)
         .toList();
 
-    expect(await handler.getChildren(AudioService.browsableRootId), isEmpty);
+    final root = await handler.getChildren(AudioService.browsableRootId);
+    expect(root.single.id, SystemMediaHandler.libraryId);
+    expect(root.single.playable, isFalse);
+    expect(await handler.getChildren(root.single.id), isEmpty);
     handler.publishLibrary([newest, oldest]);
 
-    final items = await handler.getChildren(AudioService.browsableRootId);
+    final items = await handler.getChildren(root.single.id);
     expect(items.map((item) => item.id), [newest.mixture, oldest.mixture]);
     expect(items.every((item) => item.playable == true), isTrue);
     expect(await handler.getChildren('unknown'), isEmpty);

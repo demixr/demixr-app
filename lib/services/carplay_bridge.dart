@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/services.dart';
 
 import 'system_media_handler.dart';
@@ -16,7 +15,7 @@ class CarPlayBridge {
 
   void start() {
     _channel.setMethodCallHandler(_handleCall);
-    _mediaHandler.subscribeToChildren(AudioService.browsableRootId).listen((_) {
+    _mediaHandler.subscribeToChildren(SystemMediaHandler.libraryId).listen((_) {
       unawaited(_channel.invokeMethod<void>('libraryChanged'));
     });
   }
@@ -25,7 +24,7 @@ class CarPlayBridge {
     switch (call.method) {
       case 'getLibrary':
         final items = await _mediaHandler.getChildren(
-          AudioService.browsableRootId,
+          SystemMediaHandler.libraryId,
         );
         return [
           for (final item in items)
