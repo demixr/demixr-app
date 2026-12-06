@@ -7,7 +7,7 @@
 </p>
 
 ![Version badge](https://img.shields.io/github/v/release/demixr/demixr-app?color=orange&label=version&style=for-the-badge)
-![Github build badge](https://img.shields.io/github/workflow/status/demixr/demixr-app/Build%20and%20release%20app?style=for-the-badge)
+[![Build status on main](https://github.com/demixr/demixr-app/actions/workflows/release_app.yml/badge.svg?branch=main&event=push)](https://github.com/demixr/demixr-app/actions/workflows/release_app.yml?query=branch%3Amain)
 
 > :warning: This project is still in development, all the features might not work perfectly yet
 

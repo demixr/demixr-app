@@ -1,9 +1,12 @@
 name: Build and release app
 on:
+  pull_request:
+    branches: [main]
   push:
-    # Sequence of patterns matched against refs/tags
+    branches: [main]
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
 
 # Pin to the toolchain the project is developed against.
 env:
@@ -37,6 +40,7 @@ jobs:
             echo "::warning::build failed (likely prebuilt download); retry $n"; sleep 20
           done
       - uses: ncipollo/release-action@v1
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           artifacts: "build/app/outputs/flutter-apk/*.apk"
           allowUpdates: true
@@ -105,6 +109,7 @@ jobs:
       # users must right-click → Open once. For warning-free double-click
       # launch, configure Developer ID signing and Apple notarization secrets.
       - name: Package .dmg
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           brew install create-dmg
           APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
@@ -126,6 +131,7 @@ jobs:
             build/demixr-macos.dmg \
             "$STAGE"
       - uses: ncipollo/release-action@v1
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           artifacts: "build/demixr-macos.dmg"
           allowUpdates: true
@@ -136,7 +142,9 @@ jobs:
     # Developer account (App Store / TestFlight). This confirms iOS still
     # compiles and produces a re-signable .app — it is NOT installable as-is.
     name: Build iOS app (build-check, unsigned)
-    runs-on: macos-latest
+    # The iOS native build uses ExecuTorch's iOS 13 deployment target. Use the
+    # same runner as the macOS build while its default Xcode supports that target.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -156,10 +164,12 @@ jobs:
             echo "::warning::build failed (likely prebuilt download); retry $n"; sleep 20
           done
       - name: Package unsigned .app
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           cd build/ios/iphoneos
           zip -r -y demixr-ios-unsigned.zip Runner.app
       - uses: ncipollo/release-action@v1
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           artifacts: "build/ios/iphoneos/demixr-ios-unsigned.zip"
           allowUpdates: true

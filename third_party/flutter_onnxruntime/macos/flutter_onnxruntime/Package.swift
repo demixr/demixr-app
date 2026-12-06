@@ -12,9 +12,7 @@ let package = Package(
     .library(name: "flutter-onnxruntime", targets: ["flutter_onnxruntime"])
   ],
   dependencies: [
-    // Pinned exactly so the vendored internal headers in
-    // Sources/flutter_onnxruntime_objc/vendor/ always match the resolved package.
-    .package(url: "https://github.com/microsoft/onnxruntime-swift-package-manager", exact: "1.24.2")
+    .package(path: "onnxruntime-swift-package-manager")
   ],
   targets: [
     // Swift target. `import FlutterMacOS` resolves implicitly through the
