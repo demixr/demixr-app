@@ -90,7 +90,11 @@ class StemSelection extends StatelessWidget {
                   const SizedBox(height: 6),
                   const Divider(color: ColorPalette.outline, height: 1),
                   const SizedBox(height: 6),
-                  for (final stem in player.stems) StemButton(stem),
+                  for (final stem in player.stems)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: StemButton(stem),
+                    ),
                 ],
               ],
             ),
@@ -290,70 +294,103 @@ class StemButton extends StatelessWidget {
     final volume = player.stemVolume(stem);
     final muted = player.isStemMute(stem);
     final percentage = '${(volume * 100).round()}%';
-    return SizedBox(
-      height: 48,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 58,
-            child: Text(
-              stem.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: muted
-                    ? ColorPalette.onSurfaceVariant
-                    : ColorPalette.onSurface,
-                fontWeight: FontWeight.w600,
+    return Material(
+      color: ColorPalette.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        height: 48,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FractionallySizedBox(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: volume,
+              child: ColoredBox(
+                color: ColorPalette.primary.withValues(alpha: .34),
               ),
             ),
-          ),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: ColorPalette.primary,
-                inactiveTrackColor: ColorPalette.surfaceVariant,
-                thumbColor: ColorPalette.primary,
-                overlayColor: ColorPalette.primary.withValues(alpha: .15),
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-              ),
-              child: Semantics(
-                label: '${stem.name} volume',
-                child: Slider(
-                  value: volume,
-                  semanticFormatterCallback: (value) =>
-                      '${(value * 100).round()} percent',
-                  onChanged: (value) => player.setStemVolume(stem, value),
+            Row(
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              start: 14,
+                              end: 4,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    stem.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: muted
+                                          ? ColorPalette.onSurfaceVariant
+                                          : ColorPalette.onSurface,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  percentage,
+                                  style: const TextStyle(
+                                    color: ColorPalette.onSurface,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          activeTrackColor: Colors.transparent,
+                          inactiveTrackColor: Colors.transparent,
+                          thumbShape: SliderComponentShape.noThumb,
+                          overlayColor: ColorPalette.primary.withValues(
+                            alpha: .18,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 1),
+                        ),
+                        child: Semantics(
+                          label: '${stem.name} volume',
+                          child: Slider(
+                            value: volume,
+                            semanticFormatterCallback: (value) =>
+                                '${(value * 100).round()} percent',
+                            onChanged: (value) =>
+                                player.setStemVolume(stem, value),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                IconButton(
+                  tooltip: muted ? 'Unmute ${stem.name}' : 'Mute ${stem.name}',
+                  onPressed: () => player.toggleStem(stem),
+                  color: muted
+                      ? ColorPalette.onSurfaceVariant
+                      : ColorPalette.tertiary,
+                  icon: Icon(
+                    muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    size: 20,
+                  ),
+                ),
+              ],
             ),
-          ),
-          SizedBox(
-            width: 40,
-            child: Text(
-              percentage,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                color: ColorPalette.onSurfaceVariant,
-                fontSize: 12,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: muted ? 'Unmute ${stem.name}' : 'Mute ${stem.name}',
-            onPressed: () => player.toggleStem(stem),
-            color: muted
-                ? ColorPalette.onSurfaceVariant
-                : ColorPalette.onSurface,
-            icon: Icon(
-              muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
-              size: 18,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

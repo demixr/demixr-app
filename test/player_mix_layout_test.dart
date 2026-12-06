@@ -50,13 +50,23 @@ class _Player extends ChangeNotifier implements PlayerProvider {
   MixPreset? currentPreset = MixPreset.originals.first;
 
   @override
-  double stemVolume(Stem stem) => currentPreset!.levelFor(stem);
+  double stemVolume(Stem stem) =>
+      _volumes[stem] ?? currentPreset!.levelFor(stem);
+
+  final _volumes = <Stem, double>{};
+
+  @override
+  void setStemVolume(Stem stem, double volume) {
+    _volumes[stem] = volume;
+    notifyListeners();
+  }
 
   @override
   bool isStemMute(Stem stem) => stemVolume(stem) == 0;
 
   @override
   Future<void> applyMix(String id, {String? songId}) async {
+    _volumes.clear();
     currentPreset = mixPresets.firstWhere((preset) => preset.id == id);
     notifyListeners();
   }
@@ -95,6 +105,16 @@ void main() {
       expect(player.stemVolume(Stem.vocals), 0.2);
       expect(find.text('20%'), findsOneWidget);
       expect(find.byType(SongController).hitTestable(), findsOneWidget);
+
+      final vocals = find.bySemanticsLabel(
+        'Vocals volume',
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(vocals);
+      await tester.pumpAndSettle();
+      await tester.tap(vocals);
+      await tester.pumpAndSettle();
+      expect(player.stemVolume(Stem.vocals), closeTo(0.5, 0.01));
 
       final savedMixes = find.text('Saved mixes');
       await tester.ensureVisible(savedMixes);
