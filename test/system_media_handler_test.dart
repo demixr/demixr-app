@@ -50,6 +50,36 @@ void main() {
     expect(await changes, hasLength(3));
   });
 
+  test('browse folders keep every song reachable in a large library', () async {
+    final handler = SystemMediaHandler();
+    final songs = List.generate(
+      1650,
+      (index) => song('song-$index.wav', 'Song $index', 'Artist'),
+    );
+    handler.publishLibrary(songs);
+
+    Future<List<MediaItem>> browse(String folderId) async {
+      final children = await handler.getChildren(folderId);
+      expect(children.length, lessThanOrEqualTo(40));
+      return [
+        for (final item in children)
+          if (item.playable == false) ...await browse(item.id) else item,
+      ];
+    }
+
+    final libraryId = SystemMediaHandler.libraryId;
+    final folders = await handler.getChildren(libraryId);
+    expect(await handler.getMediaItem(folders.first.id), folders.first);
+    expect(
+      (await browse(libraryId)).map((item) => item.id),
+      songs.map((song) => song.mixture),
+    );
+    expect(handler.library.map((item) => item.id), songs.map((s) => s.mixture));
+
+    handler.publishLibrary([oldest]);
+    expect(await handler.getChildren(folders.first.id), isEmpty);
+  });
+
   test(
     'browse, voice and transport commands share playback callbacks',
     () async {

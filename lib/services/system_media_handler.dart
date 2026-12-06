@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:rxdart/rxdart.dart';
@@ -7,6 +8,8 @@ import '../models/unmixed_song.dart';
 
 class SystemMediaHandler extends BaseAudioHandler {
   static const libraryId = 'library';
+  static const _folderPrefix = '$libraryId/';
+  static const _maxBrowseChildren = 40;
   static const _libraryFolder = MediaItem(
     id: libraryId,
     title: 'Library',
@@ -17,6 +20,11 @@ class SystemMediaHandler extends BaseAudioHandler {
     const {},
   );
   List<MediaItem> _library = const [];
+  final _browseFolders =
+      <String, ({MediaItem item, List<MediaItem> children})>{};
+
+  List<MediaItem> get library => _library;
+  Stream<void> get libraryChanges => _libraryChanged.stream;
 
   late final Future<void> Function() _play;
   late final Future<void> Function() _pause;
@@ -60,7 +68,41 @@ class SystemMediaHandler extends BaseAudioHandler {
 
   void publishLibrary(Iterable<UnmixedSong> songs) {
     _library = List.unmodifiable(songs.map(_mediaItemFor));
+    _browseFolders.clear();
+    _buildBrowseFolder(_libraryFolder, 0, _library.length);
     _libraryChanged.add(const {});
+  }
+
+  void _buildBrowseFolder(MediaItem folder, int start, int end) {
+    final count = end - start;
+    if (count <= _maxBrowseChildren) {
+      _browseFolders[folder.id] = (
+        item: folder,
+        children: List.unmodifiable(_library.getRange(start, end)),
+      );
+      return;
+    }
+
+    // Car hosts limit the rows on each screen and do not fetch later pages.
+    var groupSize = _maxBrowseChildren;
+    while (count > groupSize * _maxBrowseChildren) {
+      groupSize *= _maxBrowseChildren;
+    }
+    final children = <MediaItem>[];
+    for (var first = start; first < end; first += groupSize) {
+      final last = min(first + groupSize, end);
+      final child = MediaItem(
+        id: '$_folderPrefix$first/$groupSize',
+        title: 'Songs ${first + 1}–$last',
+        playable: false,
+      );
+      children.add(child);
+      _buildBrowseFolder(child, first, last);
+    }
+    _browseFolders[folder.id] = (
+      item: folder,
+      children: List.unmodifiable(children),
+    );
   }
 
   void publishSong(UnmixedSong? song) {
@@ -126,20 +168,19 @@ class SystemMediaHandler extends BaseAudioHandler {
     Map<String, dynamic>? options,
   ]) async => switch (parentMediaId) {
     AudioService.browsableRootId => const [_libraryFolder],
-    libraryId => _library,
-    _ => const [],
+    _ => _browseFolders[parentMediaId]?.children ?? const [],
   };
 
   @override
   ValueStream<Map<String, dynamic>> subscribeToChildren(String parentMediaId) =>
-      parentMediaId == libraryId
+      parentMediaId == libraryId || parentMediaId.startsWith(_folderPrefix)
       ? _libraryChanged
       : super.subscribeToChildren(parentMediaId);
 
   @override
-  Future<MediaItem?> getMediaItem(String mediaId) async => mediaId == libraryId
-      ? _libraryFolder
-      : _library.where((item) => item.id == mediaId).firstOrNull;
+  Future<MediaItem?> getMediaItem(String mediaId) async =>
+      (mediaId == libraryId ? _libraryFolder : _browseFolders[mediaId]?.item) ??
+      _library.where((item) => item.id == mediaId).firstOrNull;
 
   @override
   Future<List<MediaItem>> search(

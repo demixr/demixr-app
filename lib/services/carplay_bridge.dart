@@ -15,7 +15,7 @@ class CarPlayBridge {
 
   void start() {
     _channel.setMethodCallHandler(_handleCall);
-    _mediaHandler.subscribeToChildren(SystemMediaHandler.libraryId).listen((_) {
+    _mediaHandler.libraryChanges.listen((_) {
       unawaited(_channel.invokeMethod<void>('libraryChanged'));
     });
   }
@@ -23,11 +23,8 @@ class CarPlayBridge {
   Future<Object?> _handleCall(MethodCall call) async {
     switch (call.method) {
       case 'getLibrary':
-        final items = await _mediaHandler.getChildren(
-          SystemMediaHandler.libraryId,
-        );
         return [
-          for (final item in items)
+          for (final item in _mediaHandler.library)
             {'id': item.id, 'title': item.title, 'artist': item.artist},
         ];
       case 'playSong':

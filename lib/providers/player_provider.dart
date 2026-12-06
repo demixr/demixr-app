@@ -14,9 +14,10 @@ enum PlayerState { play, pause, off }
 class PlayerProvider extends ChangeNotifier {
   final LibraryProvider _library;
   final SystemMediaHandler _mediaHandler;
-  final _player = StemsPlayer();
+  final StemsPlayer _player;
   List<UnmixedSong> _catalog = const [];
   UnmixedSong? _selectedSong;
+  int _selectionRequest = 0;
   UnmixedSong? _song;
   Future<void> _pending = Future.value();
   PlayerState state = PlayerState.off;
@@ -24,7 +25,8 @@ class PlayerProvider extends ChangeNotifier {
   late final StreamSubscription<Duration> _positionSubscription;
   late final StreamSubscription<void> _completionSubscription;
 
-  PlayerProvider(this._library, this._mediaHandler) {
+  PlayerProvider(this._library, this._mediaHandler, {StemsPlayer? player})
+    : _player = player ?? StemsPlayer() {
     _mediaHandler.attach(
       play: play,
       pause: pause,
@@ -37,7 +39,6 @@ class PlayerProvider extends ChangeNotifier {
     _positionSubscription = positionStream.listen((position) {
       if (!isPlaying) return;
       this.position = position;
-      _publishMediaState();
     });
     _completionSubscription = _player.onPlayerCompletion.listen((_) {
       final completedSong = _song;
@@ -85,7 +86,8 @@ class PlayerProvider extends ChangeNotifier {
     final selected = _library.currentSong.fold((_) => null, (song) => song);
     if (_selectedSong == selected) return;
     _selectedSong = selected;
-    unawaited(_enqueue(() => _loadSong(selected)));
+    final request = ++_selectionRequest;
+    _enqueue(() => _loadSong(selected, request)).ignore();
   }
 
   // Source changes and transport commands must reach all stems in order,
@@ -104,7 +106,7 @@ class PlayerProvider extends ChangeNotifier {
     return result;
   }
 
-  Future<void> _loadSong(UnmixedSong? song) async {
+  Future<void> _loadSong(UnmixedSong? song, int request) async {
     final wasPlaying = isPlaying;
     // Ignore position events from the previous song during the switch.
     state = PlayerState.off;
@@ -117,6 +119,9 @@ class PlayerProvider extends ChangeNotifier {
         _song = song;
         state = PlayerState.pause;
       }
+    } catch (_) {
+      if (_selectionRequest == request) _selectedSong = null;
+      rethrow;
     } finally {
       _mediaHandler.publishSong(_song);
       if (!wasPlaying || _song == null) {

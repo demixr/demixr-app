@@ -41,12 +41,19 @@ class StemsPlayer {
   /// Returns the [AudioPlayer] for [stem], creating and configuring it on
   /// first use. Lazy creation keeps the player robust to the set of stems a
   /// song actually has (4 or 6) without pre-allocating every possible player.
-  AudioPlayer _player(Stem stem) => players.putIfAbsent(
-    stem,
-    () => AudioPlayer()
+  AudioPlayer _player(Stem stem) => players.putIfAbsent(stem, () {
+    final player = AudioPlayer()
       ..setAudioContext(_audioContext)
-      ..setReleaseMode(ReleaseMode.stop),
-  );
+      ..setReleaseMode(ReleaseMode.stop);
+    // Only the reference stem supplies position, even with the UI hidden.
+    player.positionUpdater = stem == Stem.vocals
+        ? TimerPositionUpdater(
+            getPosition: player.getCurrentPosition,
+            interval: const Duration(milliseconds: 100),
+          )
+        : null;
+    return player;
+  });
 
   AudioPlayer get aPlayer => _player(Stem.vocals);
 
