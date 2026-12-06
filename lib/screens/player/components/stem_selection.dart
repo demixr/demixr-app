@@ -10,7 +10,6 @@ class StemSelection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerProvider>();
-    final current = player.currentPreset;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: ColorPalette.surfaceContainer,
@@ -28,68 +27,17 @@ class StemSelection extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Mix',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          if (player.stems.isNotEmpty &&
-                              (current == null || current.isSaved))
-                            Text(
-                              current?.name ?? 'Custom',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: ColorPalette.onSurfaceVariant,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
+                      child: Text(
+                        'Mix',
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                     if (player.stems.isNotEmpty)
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: ColorPalette.onSurfaceVariant,
-                        ),
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => ChangeNotifierProvider.value(
-                            value: player,
-                            child: const _SavedMixesDialog(),
-                          ),
-                        ),
-                        icon: const Icon(Icons.bookmarks_outlined, size: 18),
-                        label: const Text('Saved mixes'),
-                      ),
+                      Flexible(child: _PresetMenu(player: player)),
                   ],
                 ),
                 if (player.stems.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  for (final group in [
-                    MixPreset.originals.take(3),
-                    MixPreset.originals.skip(3),
-                  ]) ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final preset in group)
-                          _PresetButton(
-                            preset: preset,
-                            selected: current?.id == preset.id,
-                            onPressed: () => player.applyMix(preset.id),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                  ],
-                  const SizedBox(height: 6),
-                  const Divider(color: ColorPalette.outline, height: 1),
-                  const SizedBox(height: 6),
                   for (final stem in player.stems)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -108,39 +56,115 @@ class StemSelection extends StatelessWidget {
   }
 }
 
-class _PresetButton extends StatelessWidget {
-  const _PresetButton({
-    required this.preset,
-    required this.selected,
-    required this.onPressed,
-  });
+class _PresetMenu extends StatelessWidget {
+  const _PresetMenu({required this.player});
 
-  final MixPreset preset;
-  final bool selected;
-  final VoidCallback onPressed;
+  final PlayerProvider player;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 42),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          foregroundColor: selected
-              ? ColorPalette.onPrimary
-              : ColorPalette.onSurfaceVariant,
-          backgroundColor: selected
-              ? ColorPalette.primary
-              : ColorPalette.surfaceContainerHigh,
-          side: BorderSide(
-            color: selected ? ColorPalette.primary : ColorPalette.outline,
+    final current = player.currentPreset;
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+      side: const BorderSide(color: ColorPalette.outline),
+    );
+
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: Material(
+        type: MaterialType.transparency,
+        child: PopupMenuButton<MixPreset>(
+          tooltip: 'Mix presets',
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 6),
+          color: ColorPalette.surfaceContainerHigh,
+          surfaceTintColor: Colors.transparent,
+          elevation: 8,
+          menuPadding: const EdgeInsets.symmetric(vertical: 6),
+          constraints: const BoxConstraints(minWidth: 192, maxWidth: 248),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: ColorPalette.outline),
           ),
-          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          onSelected: (preset) => player.applyMix(preset.id),
+          itemBuilder: (context) => [
+            for (final preset in MixPreset.originals)
+              CheckedPopupMenuItem(
+                value: preset,
+                checked: preset.id == current?.id,
+                height: 44,
+                labelTextStyle: WidgetStatePropertyAll(
+                  TextStyle(
+                    color: preset.id == current?.id
+                        ? ColorPalette.primary
+                        : ColorPalette.onSurface,
+                    fontSize: 14,
+                  ),
+                ),
+                child: Text(preset.name),
+              ),
+            const PopupMenuDivider(height: 9, color: ColorPalette.outline),
+            PopupMenuItem<MixPreset>(
+              height: 44,
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (_) => ChangeNotifierProvider.value(
+                  value: player,
+                  child: const _SavedMixesDialog(),
+                ),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.bookmarks_outlined,
+                    size: 18,
+                    color: ColorPalette.onSurfaceVariant,
+                  ),
+                  SizedBox(width: 12),
+                  Text(
+                    'Saved mixes',
+                    style: TextStyle(
+                      color: ColorPalette.onSurfaceVariant,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          borderRadius: BorderRadius.circular(10),
+          child: Ink(
+            decoration: ShapeDecoration(
+              color: ColorPalette.surfaceContainerHigh,
+              shape: buttonShape,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      current?.name ?? 'Custom',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ColorPalette.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: ColorPalette.onSurfaceVariant,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        child: Text(preset.name),
       ),
     );
   }

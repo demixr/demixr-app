@@ -98,10 +98,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final karaoke = find.widgetWithText(OutlinedButton, 'Karaoke');
-      await tester.ensureVisible(karaoke);
-      await tester.tap(karaoke);
+      final presets = find.byTooltip('Mix presets');
+      await tester.ensureVisible(presets);
+      await tester.tap(presets);
       await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<MixPreset>, 'Karaoke'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: presets, matching: find.text('Karaoke')),
+        findsOneWidget,
+      );
       expect(player.stemVolume(Stem.vocals), 0.2);
       expect(find.text('20%'), findsOneWidget);
       expect(find.byType(SongController).hitTestable(), findsOneWidget);
@@ -116,10 +124,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(player.stemVolume(Stem.vocals), closeTo(0.5, 0.01));
 
-      final savedMixes = find.text('Saved mixes');
-      await tester.ensureVisible(savedMixes);
+      await tester.ensureVisible(presets);
       await tester.pumpAndSettle();
-      await tester.tap(savedMixes);
+      await tester.tap(presets);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CheckedPopupMenuItem<MixPreset>>(
+              find.widgetWithText(CheckedPopupMenuItem<MixPreset>, 'Karaoke'),
+            )
+            .checked,
+        isTrue,
+      );
+      await tester.tap(find.text('Saved mixes'));
       await tester.pumpAndSettle();
       expect(find.text('No saved mixes yet.'), findsOneWidget);
       expect(find.text('Save current mix'), findsOneWidget);
