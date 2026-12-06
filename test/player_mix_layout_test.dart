@@ -88,20 +88,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final picker = find.byTooltip('Mix presets');
-      await tester.ensureVisible(picker);
-      await tester.tap(picker);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.ancestor(
-          of: find.text('Karaoke'),
-          matching: find.byType(CheckedPopupMenuItem<Object>),
-        ),
-      );
+      final karaoke = find.widgetWithText(OutlinedButton, 'Karaoke');
+      await tester.ensureVisible(karaoke);
+      await tester.tap(karaoke);
       await tester.pumpAndSettle();
       expect(player.stemVolume(Stem.vocals), 0.2);
       expect(find.text('20%'), findsOneWidget);
       expect(find.byType(SongController).hitTestable(), findsOneWidget);
+
+      final savedMixes = find.text('Saved mixes');
+      await tester.ensureVisible(savedMixes);
+      await tester.pumpAndSettle();
+      await tester.tap(savedMixes);
+      await tester.pumpAndSettle();
+      expect(find.text('No saved mixes yet.'), findsOneWidget);
+      expect(find.text('Save current mix'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
       expect(tester.takeException(), isNull);
     });
   }

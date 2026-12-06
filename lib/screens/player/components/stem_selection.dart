@@ -1,6 +1,6 @@
 import 'package:demixr_app/constants.dart';
-import 'package:demixr_app/providers/player_provider.dart';
 import 'package:demixr_app/models/mix_preset.dart';
+import 'package:demixr_app/providers/player_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,149 +9,226 @@ class StemSelection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<PlayerProvider>(
-      builder: (context, player, child) {
-        final stems = player.stems;
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final stemList = ListView.separated(
-              padding: EdgeInsets.zero,
-              primary: false,
-              shrinkWrap: true,
-              physics: constraints.hasBoundedHeight
-                  ? const ClampingScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
-              itemCount: stems.length,
-              itemBuilder: (_, index) => StemButton(stems[index]),
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-            );
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                color: ColorPalette.surfaceContainer,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: ColorPalette.outline),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+    final player = context.watch<PlayerProvider>();
+    final current = player.currentPreset;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: ColorPalette.surfaceContainer,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: ColorPalette.outline),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final mixer = Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        const Text(
-                          'STEMS',
-                          style: TextStyle(
-                            color: ColorPalette.onSurfaceVariant,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.4,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Mix',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          if (player.stems.isNotEmpty &&
+                              (current == null || current.isSaved))
+                            Text(
+                              current?.name ?? 'Custom',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: ColorPalette.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (player.stems.isNotEmpty)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: ColorPalette.onSurfaceVariant,
+                        ),
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => ChangeNotifierProvider.value(
+                            value: player,
+                            child: const _SavedMixesDialog(),
                           ),
                         ),
-                        const Spacer(),
-                        if (stems.isNotEmpty)
-                          Flexible(child: _MixMenu(player: player)),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (constraints.hasBoundedHeight)
-                      Flexible(child: stemList)
-                    else
-                      stemList,
+                        icon: const Icon(Icons.bookmarks_outlined, size: 18),
+                        label: const Text('Saved mixes'),
+                      ),
                   ],
                 ),
-              ),
-            );
-          },
-        );
-      },
+                if (player.stems.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  for (final group in [
+                    MixPreset.originals.take(3),
+                    MixPreset.originals.skip(3),
+                  ]) ...[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in group)
+                          _PresetButton(
+                            preset: preset,
+                            selected: current?.id == preset.id,
+                            onPressed: () => player.applyMix(preset.id),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  const SizedBox(height: 6),
+                  const Divider(color: ColorPalette.outline, height: 1),
+                  const SizedBox(height: 6),
+                  for (final stem in player.stems) StemButton(stem),
+                ],
+              ],
+            ),
+          );
+          return constraints.hasBoundedHeight
+              ? SingleChildScrollView(primary: false, child: mixer)
+              : mixer;
+        },
+      ),
     );
   }
 }
 
-enum _MixMenuAction { save, delete }
+class _PresetButton extends StatelessWidget {
+  const _PresetButton({
+    required this.preset,
+    required this.selected,
+    required this.onPressed,
+  });
 
-class _MixMenu extends StatelessWidget {
-  const _MixMenu({required this.player});
-
-  final PlayerProvider player;
+  final MixPreset preset;
+  final bool selected;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final current = player.currentPreset;
-    return PopupMenuButton<Object>(
-      tooltip: 'Mix presets',
-      initialValue: current,
-      onSelected: (value) async {
-        if (value is MixPreset) {
-          await player.applyMix(value.id);
-        } else if (value == _MixMenuAction.save) {
-          final name = await showDialog<String>(
-            context: context,
-            builder: (_) => _SaveMixDialog(
-              savedNames: player.mixPresets
-                  .map((preset) => preset.name.toLowerCase())
-                  .toSet(),
-            ),
-          );
-          if (name != null && context.mounted) {
-            await player.saveCurrentMix(name);
-          }
-        } else if (current != null) {
-          final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text('Delete ${current.name}?'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Cancel'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Delete'),
-                ),
-              ],
-            ),
-          );
-          if (confirmed == true && context.mounted) {
-            await player.deleteSavedMix(current.id);
-          }
-        }
-      },
-      itemBuilder: (_) => [
-        for (final preset in player.mixPresets)
-          CheckedPopupMenuItem<Object>(
-            value: preset,
-            checked: preset.id == current?.id,
-            child: Text(preset.name, overflow: TextOverflow.ellipsis),
+    return Semantics(
+      selected: selected,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 42),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          foregroundColor: selected
+              ? ColorPalette.onPrimary
+              : ColorPalette.onSurfaceVariant,
+          backgroundColor: selected
+              ? ColorPalette.primary
+              : ColorPalette.surfaceContainerHigh,
+          side: BorderSide(
+            color: selected ? ColorPalette.primary : ColorPalette.outline,
           ),
-        const PopupMenuDivider(),
-        const PopupMenuItem<Object>(
-          value: _MixMenuAction.save,
-          child: Text('Save mix…'),
+          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
         ),
-        if (current?.isSaved == true)
-          const PopupMenuItem<Object>(
-            value: _MixMenuAction.delete,
-            child: Text('Delete saved mix…'),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 12, 4, 12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                current?.name ?? 'Custom',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const Icon(Icons.arrow_drop_down, size: 20),
-          ],
-        ),
+        child: Text(preset.name),
       ),
+    );
+  }
+}
+
+class _SavedMixesDialog extends StatelessWidget {
+  const _SavedMixesDialog();
+
+  Future<void> _save(BuildContext context, PlayerProvider player) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _SaveMixDialog(
+        savedNames: player.mixPresets
+            .map((preset) => preset.name.toLowerCase())
+            .toSet(),
+      ),
+    );
+    if (name != null && context.mounted) {
+      await player.saveCurrentMix(name);
+      if (context.mounted) Navigator.pop(context);
+    }
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    PlayerProvider player,
+    MixPreset preset,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${preset.name}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      await player.deleteSavedMix(preset.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerProvider>();
+    final saved = player.mixPresets.where((preset) => preset.isSaved);
+    return AlertDialog(
+      title: const Text('Saved mixes'),
+      scrollable: true,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 240),
+        child: saved.isEmpty
+            ? const Text('No saved mixes yet.')
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final preset in saved)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(preset.name),
+                      selected: preset.id == player.currentPreset?.id,
+                      onTap: () async {
+                        await player.applyMix(preset.id);
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                      trailing: IconButton(
+                        tooltip: 'Delete ${preset.name}',
+                        onPressed: () => _delete(context, player, preset),
+                        icon: const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ),
+                ],
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+        FilledButton.icon(
+          onPressed: player.stems.isEmpty ? null : () => _save(context, player),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Save current mix'),
+        ),
+      ],
     );
   }
 }
@@ -203,117 +280,81 @@ class _SaveMixDialogState extends State<_SaveMixDialog> {
 }
 
 class StemButton extends StatelessWidget {
-  final Stem stem;
-
   const StemButton(this.stem, {super.key});
+
+  final Stem stem;
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<PlayerProvider>(
-      builder: (context, player, child) {
-        final isMuted = player.isStemMute(stem);
-        final volume = player.stemVolume(stem);
-
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            void updateVolume(double x) => player.setStemVolume(
-              stem,
-              (x / constraints.maxWidth).clamp(0.0, 1.0),
-            );
-
-            return Semantics(
-              label: '${stem.name} volume',
-              value: isMuted ? 'Muted' : '${(volume * 100).round()} percent',
-              slider: true,
-              increasedValue: '${((volume + .1).clamp(0, 1) * 100).round()}%',
-              decreasedValue: '${((volume - .1).clamp(0, 1) * 100).round()}%',
-              onIncrease: () =>
-                  player.setStemVolume(stem, (volume + .1).clamp(0, 1)),
-              onDecrease: () =>
-                  player.setStemVolume(stem, (volume - .1).clamp(0, 1)),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  height: 52,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ColoredBox(color: ColorPalette.surfaceContainerHigh),
-                      FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: volume,
-                        child: ColoredBox(
-                          color: ColorPalette.primary.withValues(alpha: .34),
-                        ),
-                      ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapDown: (details) =>
-                            updateVolume(details.localPosition.dx),
-                        onHorizontalDragUpdate: (details) =>
-                            updateVolume(details.localPosition.dx),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 58, 0),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  stem.name,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: isMuted
-                                        ? ColorPalette.onSurfaceVariant
-                                        : ColorPalette.onSurface,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '${(volume * 100).round()}%',
-                                style: const TextStyle(
-                                  color: ColorPalette.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Semantics(
-                          button: true,
-                          label: isMuted
-                              ? 'Unmute ${stem.name}'
-                              : 'Mute ${stem.name}',
-                          child: Tooltip(
-                            message: isMuted ? 'Unmute stem' : 'Mute stem',
-                            child: InkWell(
-                              onTap: () => player.toggleStem(stem),
-                              child: SizedBox(
-                                width: 52,
-                                height: 52,
-                                child: Icon(
-                                  isMuted
-                                      ? Icons.volume_off_rounded
-                                      : Icons.volume_up_rounded,
-                                  size: 20,
-                                  color: isMuted
-                                      ? ColorPalette.onSurfaceVariant
-                                      : ColorPalette.tertiary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+    final player = context.watch<PlayerProvider>();
+    final volume = player.stemVolume(stem);
+    final muted = player.isStemMute(stem);
+    final percentage = '${(volume * 100).round()}%';
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 58,
+            child: Text(
+              stem.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: muted
+                    ? ColorPalette.onSurfaceVariant
+                    : ColorPalette.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: ColorPalette.primary,
+                inactiveTrackColor: ColorPalette.surfaceVariant,
+                thumbColor: ColorPalette.primary,
+                overlayColor: ColorPalette.primary.withValues(alpha: .15),
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              ),
+              child: Semantics(
+                label: '${stem.name} volume',
+                child: Slider(
+                  value: volume,
+                  semanticFormatterCallback: (value) =>
+                      '${(value * 100).round()} percent',
+                  onChanged: (value) => player.setStemVolume(stem, value),
                 ),
               ),
-            );
-          },
-        );
-      },
+            ),
+          ),
+          SizedBox(
+            width: 40,
+            child: Text(
+              percentage,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                color: ColorPalette.onSurfaceVariant,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: muted ? 'Unmute ${stem.name}' : 'Mute ${stem.name}',
+            onPressed: () => player.toggleStem(stem),
+            color: muted
+                ? ColorPalette.onSurfaceVariant
+                : ColorPalette.onSurface,
+            icon: Icon(
+              muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
+              size: 18,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

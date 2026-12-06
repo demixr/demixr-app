@@ -73,7 +73,10 @@ class PlayerScreen extends StatelessWidget {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          PlayerSong(compact: true),
+                                          PlayerSong(
+                                            compact: true,
+                                            inline: true,
+                                          ),
                                           SizedBox(height: 16),
                                           StemSelection(),
                                         ],
