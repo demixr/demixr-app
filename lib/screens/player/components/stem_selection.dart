@@ -86,7 +86,7 @@ class _PresetMenu extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             side: const BorderSide(color: ColorPalette.outline),
           ),
-          onSelected: (preset) => player.applyMix(preset.id),
+          onSelected: (preset) => player.applyMix(preset.id).ignore(),
           itemBuilder: (context) => [
             for (final preset in MixPreset.originals)
               CheckedPopupMenuItem(
@@ -234,7 +234,11 @@ class _SavedMixesDialog extends StatelessWidget {
                       title: Text(preset.name),
                       selected: preset.id == player.currentPreset?.id,
                       onTap: () async {
-                        await player.applyMix(preset.id);
+                        try {
+                          await player.applyMix(preset.id);
+                        } catch (_) {
+                          return;
+                        }
                         if (context.mounted) Navigator.pop(context);
                       },
                       trailing: IconButton(
@@ -393,7 +397,7 @@ class StemButton extends StatelessWidget {
                             semanticFormatterCallback: (value) =>
                                 '${(value * 100).round()} percent',
                             onChanged: (value) =>
-                                player.setStemVolume(stem, value),
+                                player.setStemVolume(stem, value).ignore(),
                           ),
                         ),
                       ),
@@ -402,7 +406,7 @@ class StemButton extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip: muted ? 'Unmute ${stem.name}' : 'Mute ${stem.name}',
-                  onPressed: () => player.toggleStem(stem),
+                  onPressed: () => player.toggleStem(stem).ignore(),
                   color: muted
                       ? ColorPalette.onSurfaceVariant
                       : ColorPalette.tertiary,

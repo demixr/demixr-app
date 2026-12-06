@@ -7,7 +7,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private weak var controller: CPInterfaceController?
     private let library = CPListTemplate(title: "Library", sections: [])
     private var songs: [[String: String]] = []
-    private var page = 0
+    private var libraryPage = 0
+    private var presetPage = 0
     private var mix: [String: Any]?
     private weak var mixTemplate: CPListTemplate?
     private weak var presetsTemplate: CPListTemplate?
@@ -121,6 +122,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 if let self, let controller = self.controller {
                     let template = CPListTemplate(title: "Presets", sections: [])
                     self.presetsTemplate = template
+                    self.presetPage = 0
                     self.updateMixTemplates()
                     controller.pushTemplate(template, animated: true, completion: nil)
                 }
@@ -147,17 +149,26 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
 
         if let presetsTemplate {
-            let presetItems = presets.prefix(CPListTemplate.maximumItemCount).compactMap {
-                preset -> CPListItem? in
-                guard let id = preset["id"], let name = preset["name"] else { return nil }
-                return actionItem(
-                    title: name,
-                    selected: id == selectedPreset,
-                    method: "applyMix",
-                    arguments: ["song": song, "preset": id]
-                )
-            }
-            presetsTemplate.updateSections([CPListSection(items: presetItems)])
+            showPage(
+                in: presetsTemplate,
+                count: presets.count,
+                page: presetPage,
+                label: "Presets",
+                makeItem: { index in
+                    let preset = presets[index]
+                    guard let id = preset["id"], let name = preset["name"] else { return nil }
+                    return actionItem(
+                        title: name,
+                        selected: id == selectedPreset,
+                        method: "applyMix",
+                        arguments: ["song": song, "preset": id]
+                    )
+                },
+                changePage: { [weak self] page in
+                    self?.presetPage = page
+                    self?.updateMixTemplates()
+                }
+            )
         }
 
         if let levelTemplate {
@@ -204,52 +215,76 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             guard let self, self.controller != nil,
                   let songs = result as? [[String: String]] else { return }
             self.songs = songs
-            self.page = 0
+            self.libraryPage = 0
             self.library.emptyViewTitleVariants = ["No saved songs"]
-            self.showPage()
+            self.updateLibraryTemplate()
         }
     }
 
-    private func showPage() {
+    private func updateLibraryTemplate() {
+        showPage(
+            in: library,
+            count: songs.count,
+            page: libraryPage,
+            label: "Songs",
+            makeItem: { songItem(songs[$0]) },
+            changePage: { [weak self] page in
+                self?.libraryPage = page
+                self?.updateLibraryTemplate()
+            }
+        )
+    }
+
+    private func songItem(_ song: [String: String]) -> CPListItem? {
+        guard let id = song["id"], let title = song["title"] else { return nil }
+        let item = CPListItem(text: title, detailText: song["artist"])
+        item.handler = { [weak self] _, completion in
+            guard let channel = self?.channel else {
+                completion()
+                return
+            }
+            channel.invokeMethod("playSong", arguments: id) { [weak self] result in
+                completion()
+                let nowPlaying = CPNowPlayingTemplate.shared
+                if result as? Bool == true, let controller = self?.controller,
+                   controller.topTemplate !== nowPlaying {
+                    controller.pushTemplate(nowPlaying, animated: true, completion: nil)
+                }
+            }
+        }
+        return item
+    }
+
+    private func showPage(
+        in template: CPListTemplate,
+        count: Int,
+        page: Int,
+        label: String,
+        makeItem: (Int) -> CPListItem?,
+        changePage: @escaping (Int) -> Void
+    ) {
         let limit = CPListTemplate.maximumItemCount
-        let pageSize = songs.count <= limit ? limit : max(1, limit - 2)
+        let pageSize = count <= limit ? max(1, limit) : max(1, limit - 2)
+        let lastPage = max(0, count - 1) / pageSize
+        let page = min(page, lastPage)
         let start = page * pageSize
-        let end = min(start + pageSize, songs.count)
+        let end = min(start + pageSize, count)
         var items: [CPListItem] = []
 
         if page > 0 {
-            items.append(pageButton(title: "Previous Songs", page: page - 1))
+            items.append(pageButton(title: "Previous \(label)") { changePage(page - 1) })
         }
-        for song in songs[start..<end] {
-            guard let id = song["id"], let title = song["title"] else { continue }
-            let item = CPListItem(text: title, detailText: song["artist"])
-            item.handler = { [weak self] _, completion in
-                guard let self, let channel = self.channel else {
-                    completion()
-                    return
-                }
-                channel.invokeMethod("playSong", arguments: id) { [weak self] result in
-                    completion()
-                    let nowPlaying = CPNowPlayingTemplate.shared
-                    if result as? Bool == true, let controller = self?.controller,
-                       controller.topTemplate !== nowPlaying {
-                        controller.pushTemplate(nowPlaying, animated: true, completion: nil)
-                    }
-                }
-            }
-            items.append(item)
+        items.append(contentsOf: (start..<end).compactMap(makeItem))
+        if page < lastPage {
+            items.append(pageButton(title: "More \(label)") { changePage(page + 1) })
         }
-        if end < songs.count {
-            items.append(pageButton(title: "More Songs", page: page + 1))
-        }
-        library.updateSections(items.isEmpty ? [] : [CPListSection(items: items)])
+        template.updateSections(items.isEmpty ? [] : [CPListSection(items: items)])
     }
 
-    private func pageButton(title: String, page: Int) -> CPListItem {
+    private func pageButton(title: String, action: @escaping () -> Void) -> CPListItem {
         let item = CPListItem(text: title, detailText: nil)
-        item.handler = { [weak self] _, completion in
-            self?.page = page
-            self?.showPage()
+        item.handler = { _, completion in
+            action()
             completion()
         }
         return item

@@ -4,21 +4,32 @@ import 'package:demixr_app/models/unmixed_song.dart';
 
 import '../constants.dart';
 
-enum StemState { mute, unmute }
+class StemGainRecoveryFailure implements Exception {
+  const StemGainRecoveryFailure(this.writeError, this.restoreError);
+
+  final Object writeError;
+  final Object restoreError;
+
+  @override
+  String toString() =>
+      'Could not apply stem levels ($writeError) or restore them ($restoreError)';
+}
 
 class StemsPlayer {
+  StemsPlayer({AudioPlayer Function(Stem)? createPlayer})
+    : _createPlayer = createPlayer ?? ((_) => AudioPlayer());
+
+  final AudioPlayer Function(Stem) _createPlayer;
+
   /// Players, created lazily per stem and reused across songs so the
   /// position/completion streams stay stable. [setUrls] picks which ones are
   /// active for the current song.
-  final Map<Stem, AudioPlayer> players = {};
+  final _players = <Stem, AudioPlayer>{};
 
   /// The stems present in the current song (excludes the mixture).
-  List<Stem> activeStems = const [];
-  Map<Stem, StemState> stemStates = {};
-  Map<Stem, double> stemVolumes = {};
-  final Map<Stem, double> _lastAudibleVolumes = {};
-  bool mixtureOn = false;
-  int duration = 0;
+  List<Stem> _activeStems = const [];
+  final _volumes = <Stem, double>{};
+  final _lastAudibleVolumes = <Stem, double>{};
 
   /// All stems play simultaneously, so the players must NOT request exclusive
   /// audio focus on Android (the default) — otherwise each one steals focus
@@ -34,15 +45,11 @@ class StemsPlayer {
     iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
   );
 
-  StemsPlayer() {
-    _player(Stem.mixture).mute();
-  }
-
   /// Returns the [AudioPlayer] for [stem], creating and configuring it on
   /// first use. Lazy creation keeps the player robust to the set of stems a
   /// song actually has (4 or 6) without pre-allocating every possible player.
-  AudioPlayer _player(Stem stem) => players.putIfAbsent(stem, () {
-    final player = AudioPlayer()
+  AudioPlayer _player(Stem stem) => _players.putIfAbsent(stem, () {
+    final player = _createPlayer(stem)
       ..setAudioContext(_audioContext)
       ..setReleaseMode(ReleaseMode.stop);
     // Only the reference stem supplies position, even with the UI hidden.
@@ -55,47 +62,32 @@ class StemsPlayer {
     return player;
   });
 
-  AudioPlayer get aPlayer => _player(Stem.vocals);
+  AudioPlayer get _referencePlayer => _player(Stem.vocals);
 
-  Stream<Duration> get onAudioPositionChanged => aPlayer.onPositionChanged;
+  Stream<Duration> get onAudioPositionChanged =>
+      _referencePlayer.onPositionChanged;
 
-  Stream<void> get onPlayerCompletion => aPlayer.onPlayerStateChanged.where(
-    (state) => state == PlayerState.completed,
-  );
+  Stream<void> get onPlayerCompletion => _referencePlayer.onPlayerStateChanged
+      .where((state) => state == PlayerState.completed);
 
-  StemState getStemState(Stem stem) => stemStates[stem] ?? StemState.mute;
-
-  /// The players in use for the current song: the active stems plus mixture.
+  /// The players in use for the current song, including the original mix.
   Iterable<AudioPlayer> get _activePlayers =>
-      [Stem.mixture, ...activeStems].map(_player);
-
-  bool get allStemsUnmute {
-    return activeStems.every((stem) => getStemState(stem) == StemState.unmute);
-  }
+      [Stem.mixture, ..._activeStems].map(_player);
 
   Future<void> setUrls(UnmixedSong song) async {
-    activeStems = song.stems;
-    for (final stem in activeStems) {
-      final volume = stemVolumes.putIfAbsent(
-        stem,
-        () => stem == Stem.vocals ? 0 : 1,
-      );
-      if (volume > 0) _lastAudibleVolumes[stem] = volume;
-      stemStates[stem] = volume == 0 ? StemState.mute : StemState.unmute;
-    }
-    mixtureOn = activeStems.every((stem) => getStemVolume(stem) == 1);
-
-    final mixture = _player(Stem.mixture);
+    final stems = song.stems;
+    final levels = {
+      for (final stem in stems)
+        stem: _volumes[stem] ?? (stem == Stem.vocals ? 0.0 : 1.0),
+    };
     await Future.wait([
-      mixture.setSource(DeviceFileSource(song.mixture)),
-      for (final stem in activeStems)
+      _player(Stem.mixture).setSource(DeviceFileSource(song.mixture)),
+      for (final stem in stems)
         _player(stem).setSource(DeviceFileSource(song.getStem(stem))),
     ]);
-    await Future.wait([
-      mixture.setVolume(mixtureOn ? 1 : 0),
-      for (final stem in activeStems)
-        _player(stem).setVolume(mixtureOn ? 0 : stemVolumes[stem]!),
-    ]);
+    await _writeGains(_gainsFor(stems, levels));
+    _activeStems = stems;
+    _rememberLevels(levels);
   }
 
   Future<void> pause() =>
@@ -108,82 +100,66 @@ class StemsPlayer {
     return true;
   }
 
-  Future<void> unload() =>
-      Future.wait(players.values.map((player) => player.release()));
+  Future<void> unload() async {
+    _activeStems = const [];
+    await Future.wait(_players.values.map((player) => player.release()));
+  }
 
   Future<void> seek(Duration position) =>
       Future.wait(_activePlayers.map((player) => player.seek(position)));
 
-  void muteAll() {
-    for (final stem in activeStems) {
-      _player(stem).mute();
-    }
-  }
+  double getStemVolume(Stem stem) => _volumes[stem] ?? 0;
 
-  void unmuteAll() {
-    for (final stem in activeStems) {
-      _player(stem).unMute();
-    }
-  }
+  double toggledVolume(Stem stem) =>
+      getStemVolume(stem) == 0 ? (_lastAudibleVolumes[stem] ?? 1) : 0;
 
-  void toggleStem(Stem stem) {
-    final volume = getStemVolume(stem);
-    setStemVolume(stem, volume == 0 ? (_lastAudibleVolumes[stem] ?? 1) : 0);
-  }
-
-  double getStemVolume(Stem stem) => stemVolumes[stem] ?? 0;
-
-  void setStemVolume(Stem stem, double volume) =>
-      setStemVolumes({stem: volume});
-
-  void setStemVolumes(Map<Stem, double> levels) {
-    for (final entry in levels.entries) {
-      final normalized = entry.value.clamp(0.0, 1.0);
-      stemVolumes[entry.key] = normalized;
-      if (normalized > 0) _lastAudibleVolumes[entry.key] = normalized;
-      stemStates[entry.key] = normalized == 0
-          ? StemState.mute
-          : StemState.unmute;
-    }
-
-    final shouldUseMixture = activeStems.every(
-      (stem) => getStemVolume(stem) == 1,
+  Future<void> setStemVolumes(Map<Stem, double> levels) async {
+    final normalized = levels.map(
+      (stem, volume) => MapEntry(stem, volume.clamp(0.0, 1.0)),
     );
-    if (shouldUseMixture == mixtureOn) {
-      if (!mixtureOn) {
-        for (final stem in activeStems.where(levels.containsKey)) {
-          players[stem]?.setVolume(getStemVolume(stem));
-        }
+    final previous = _gainsFor(_activeStems, _volumes);
+    final target = _gainsFor(_activeStems, {..._volumes, ...normalized});
+    final changed = Map.of(target)
+      ..removeWhere((stem, gain) => previous[stem] == gain);
+
+    try {
+      await _writeGains(changed);
+    } catch (writeError) {
+      try {
+        await _writeGains(previous);
+      } catch (restoreError) {
+        throw StemGainRecoveryFailure(writeError, restoreError);
       }
-      return;
+      rethrow;
     }
+    _rememberLevels(normalized);
+  }
 
-    mixtureOn = shouldUseMixture;
-    final mixture = _player(Stem.mixture);
-    if (!mixtureOn) mixture.setVolume(0);
-    for (final stem in activeStems) {
-      _player(stem).setVolume(mixtureOn ? 0 : getStemVolume(stem));
+  Map<Stem, double> _gainsFor(List<Stem> stems, Map<Stem, double> levels) {
+    final useOriginal = stems.every((stem) => levels[stem] == 1);
+    return {
+      Stem.mixture: useOriginal ? 1 : 0,
+      for (final stem in stems) stem: useOriginal ? 0 : levels[stem]!,
+    };
+  }
+
+  Future<void> _writeGains(Map<Stem, double> gains) async {
+    // Silence the old signal path before enabling the new one.
+    final entries = gains.entries;
+    await Future.wait([
+      for (final entry in entries)
+        if (entry.value == 0) _player(entry.key).setVolume(0),
+    ]);
+    await Future.wait([
+      for (final entry in entries)
+        if (entry.value != 0) _player(entry.key).setVolume(entry.value),
+    ]);
+  }
+
+  void _rememberLevels(Map<Stem, double> levels) {
+    _volumes.addAll(levels);
+    for (final entry in levels.entries) {
+      if (entry.value > 0) _lastAudibleVolumes[entry.key] = entry.value;
     }
-    if (mixtureOn) mixture.setVolume(1);
-  }
-}
-
-extension StemStateToggle on StemState {
-  StemState toggle() {
-    return this == StemState.mute ? StemState.unmute : StemState.mute;
-  }
-}
-
-extension AudioPlayerMute on AudioPlayer {
-  void mute() {
-    setVolume(0);
-  }
-
-  void unMute() {
-    setVolume(1);
-  }
-
-  void muteToggle(StemState currentState) {
-    currentState == StemState.mute ? unMute() : mute();
   }
 }

@@ -47,16 +47,18 @@ class _Player extends ChangeNotifier implements PlayerProvider {
   @override
   final mixPresets = MixPreset.originals;
   @override
-  MixPreset? currentPreset = MixPreset.originals.first;
+  MixPreset? get currentPreset =>
+      mixPresets.where((preset) => preset.matches(_volumes)).firstOrNull;
 
   @override
-  double stemVolume(Stem stem) =>
-      _volumes[stem] ?? currentPreset!.levelFor(stem);
+  double stemVolume(Stem stem) => _volumes[stem]!;
 
-  final _volumes = <Stem, double>{};
+  late final _volumes = {
+    for (final stem in stems) stem: MixPreset.originals.first.levelFor(stem),
+  };
 
   @override
-  void setStemVolume(Stem stem, double volume) {
+  Future<void> setStemVolume(Stem stem, double volume) async {
     _volumes[stem] = volume;
     notifyListeners();
   }
@@ -66,8 +68,8 @@ class _Player extends ChangeNotifier implements PlayerProvider {
 
   @override
   Future<void> applyMix(String id, {String? songId}) async {
-    _volumes.clear();
-    currentPreset = mixPresets.firstWhere((preset) => preset.id == id);
+    final preset = mixPresets.firstWhere((preset) => preset.id == id);
+    _volumes.updateAll((stem, _) => preset.levelFor(stem));
     notifyListeners();
   }
 
@@ -123,6 +125,10 @@ void main() {
       await tester.tap(vocals);
       await tester.pumpAndSettle();
       expect(player.stemVolume(Stem.vocals), closeTo(0.5, 0.01));
+      expect(
+        find.descendant(of: presets, matching: find.text('Custom')),
+        findsOneWidget,
+      );
 
       await tester.ensureVisible(presets);
       await tester.pumpAndSettle();
@@ -134,7 +140,7 @@ void main() {
               find.widgetWithText(CheckedPopupMenuItem<MixPreset>, 'Karaoke'),
             )
             .checked,
-        isTrue,
+        isFalse,
       );
       await tester.tap(find.text('Saved mixes'));
       await tester.pumpAndSettle();

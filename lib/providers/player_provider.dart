@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 
 import '../constants.dart';
@@ -80,7 +79,7 @@ class PlayerProvider extends ChangeNotifier {
     for (final stem in stems) stem: _player.getStemVolume(stem),
   };
 
-  bool isStemMute(Stem stem) => _player.getStemState(stem) == StemState.mute;
+  bool isStemMute(Stem stem) => stemVolume(stem) == 0;
 
   double stemVolume(Stem stem) => _player.getStemVolume(stem);
 
@@ -114,7 +113,7 @@ class PlayerProvider extends ChangeNotifier {
     return result;
   }
 
-  Future<void> _loadSong(UnmixedSong? song, int request) async {
+  Future<void> _loadSong(UnmixedSong? song, [int? request]) async {
     final wasPlaying = isPlaying;
     // Ignore position events from the previous song during the switch.
     state = PlayerState.off;
@@ -128,7 +127,7 @@ class PlayerProvider extends ChangeNotifier {
         state = PlayerState.pause;
       }
     } catch (_) {
-      if (_selectionRequest == request) _selectedSong = null;
+      if (request != null && _selectionRequest == request) _selectedSong = null;
       rethrow;
     } finally {
       _mediaHandler.publishSong(_song);
@@ -251,32 +250,33 @@ class PlayerProvider extends ChangeNotifier {
         matches.firstOrNull;
   }
 
-  Future<void> applyMix(String id, {String? songId}) => _enqueue(() async {
-    if (_song == null || (songId != null && _song?.mixture != songId)) return;
-    final preset = mixPresets.where((preset) => preset.id == id).firstOrNull;
-    if (preset == null) return;
-    _preferredPresetId = preset.id;
-    _player.setStemVolumes({
-      for (final stem in Stem.values)
-        if (stem != Stem.mixture) stem: preset.levelFor(stem),
+  Future<void> applyMix(String id, {String? songId}) {
+    final target = songId ?? _song?.mixture;
+    return _enqueue(() async {
+      if (target == null || _song?.mixture != target) return;
+      final preset = mixPresets.where((preset) => preset.id == id).firstOrNull;
+      if (preset == null) return;
+      await _applyGains({
+        for (final stem in Stem.values)
+          if (stem != Stem.mixture) stem: preset.levelFor(stem),
+      });
+      _preferredPresetId = preset.id;
+      _mixChanged();
     });
-    _mixChanged();
-  });
+  }
 
   Future<void> setMixLevel(String songId, Stem stem, int percent) =>
-      _enqueue(() async {
-        if (_song?.mixture != songId || !MixPreset.steps.contains(percent)) {
-          return;
-        }
-        setStemVolume(stem, percent / 100);
-      });
+      MixPreset.steps.contains(percent)
+      ? _changeStem(songId, stem, () => percent / 100)
+      : Future.value();
 
   Future<void> saveCurrentMix(String name) {
-    final levels = stemVolumes;
     final trimmed = name.trim();
-    if (levels.isEmpty || trimmed.isEmpty) return Future.value();
-    final preset = MixPreset.saved(trimmed, levels);
+    final song = _song;
+    if (song == null || trimmed.isEmpty) return Future.value();
     return _enqueue(() async {
+      if (_song != song || stems.isEmpty) return;
+      final preset = MixPreset.saved(trimmed, stemVolumes);
       final updated = [
         ..._savedMixes.where((existing) => existing.id != preset.id),
         preset,
@@ -296,16 +296,35 @@ class PlayerProvider extends ChangeNotifier {
     _mixChanged();
   });
 
-  void toggleStem(Stem stem) {
-    if (!stems.contains(stem)) return;
-    _player.toggleStem(stem);
-    _mixChanged();
-  }
+  Future<void> toggleStem(Stem stem) =>
+      _changeStem(_song?.mixture, stem, () => _player.toggledVolume(stem));
 
-  void setStemVolume(Stem stem, double volume) {
-    if (!stems.contains(stem)) return;
-    _player.setStemVolume(stem, volume);
+  Future<void> setStemVolume(Stem stem, double volume) =>
+      _changeStem(_song?.mixture, stem, () => volume);
+
+  Future<void> _changeStem(
+    String? songId,
+    Stem stem,
+    double Function() volume,
+  ) => _enqueue(() async {
+    if (_song?.mixture != songId || !stems.contains(stem)) return;
+    await _applyGains({stem: volume()});
     _mixChanged();
+  });
+
+  Future<void> _applyGains(Map<Stem, double> levels) async {
+    final song = _song;
+    final request = _selectionRequest;
+    try {
+      await _player.setStemVolumes(levels);
+    } on StemGainRecoveryFailure {
+      // Native playback no longer has a known mix. Clear it until reloaded.
+      if (_selectionRequest == request && _selectedSong == song) {
+        _selectedSong = null;
+      }
+      await _loadSong(null);
+      rethrow;
+    }
   }
 
   void _publishMix() {
@@ -324,10 +343,7 @@ class PlayerProvider extends ChangeNotifier {
 
   void _mixChanged() {
     _publishMix();
-    if (_mediaHandler.playbackState.value.processingState !=
-        AudioProcessingState.buffering) {
-      _publishMediaState();
-    }
+    _publishMediaState();
     notifyListeners();
   }
 }
