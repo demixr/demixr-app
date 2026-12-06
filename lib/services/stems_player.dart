@@ -74,23 +74,16 @@ class StemsPlayer {
   }
 
   Future<void> setUrls(UnmixedSong song) async {
-    final previousStates = Map<Stem, StemState>.from(stemStates);
     activeStems = song.stems;
-    stemStates = {
-      for (final stem in activeStems)
-        stem:
-            previousStates[stem] ??
-            (stem == Stem.vocals ? StemState.mute : StemState.unmute),
-    };
-    stemVolumes = {
-      for (final stem in activeStems)
-        stem:
-            stemVolumes[stem] ?? (getStemState(stem) == StemState.mute ? 0 : 1),
-    };
-    for (final entry in stemVolumes.entries) {
-      if (entry.value > 0) _lastAudibleVolumes[entry.key] = entry.value;
+    for (final stem in activeStems) {
+      final volume = stemVolumes.putIfAbsent(
+        stem,
+        () => stem == Stem.vocals ? 0 : 1,
+      );
+      if (volume > 0) _lastAudibleVolumes[stem] = volume;
+      stemStates[stem] = volume == 0 ? StemState.mute : StemState.unmute;
     }
-    mixtureOn = stemVolumes.values.every((volume) => volume == 1);
+    mixtureOn = activeStems.every((stem) => getStemVolume(stem) == 1);
 
     final mixture = _player(Stem.mixture);
     await Future.wait([
@@ -140,27 +133,38 @@ class StemsPlayer {
 
   double getStemVolume(Stem stem) => stemVolumes[stem] ?? 0;
 
-  void setStemVolume(Stem stem, double volume) {
-    final normalized = volume.clamp(0.0, 1.0);
-    stemVolumes[stem] = normalized;
-    if (normalized > 0) _lastAudibleVolumes[stem] = normalized;
-    stemStates[stem] = normalized == 0 ? StemState.mute : StemState.unmute;
+  void setStemVolume(Stem stem, double volume) =>
+      setStemVolumes({stem: volume});
+
+  void setStemVolumes(Map<Stem, double> levels) {
+    for (final entry in levels.entries) {
+      final normalized = entry.value.clamp(0.0, 1.0);
+      stemVolumes[entry.key] = normalized;
+      if (normalized > 0) _lastAudibleVolumes[entry.key] = normalized;
+      stemStates[entry.key] = normalized == 0
+          ? StemState.mute
+          : StemState.unmute;
+    }
 
     final shouldUseMixture = activeStems.every(
-      (activeStem) => getStemVolume(activeStem) == 1,
+      (stem) => getStemVolume(stem) == 1,
     );
-    if (shouldUseMixture != mixtureOn) {
-      mixtureOn = shouldUseMixture;
-      _player(Stem.mixture).setVolume(mixtureOn ? 1 : 0);
-      for (final activeStem in activeStems) {
-        _player(
-          activeStem,
-        ).setVolume(mixtureOn ? 0 : getStemVolume(activeStem));
+    if (shouldUseMixture == mixtureOn) {
+      if (!mixtureOn) {
+        for (final stem in activeStems.where(levels.containsKey)) {
+          players[stem]?.setVolume(getStemVolume(stem));
+        }
       }
       return;
     }
 
-    if (!mixtureOn) players[stem]?.setVolume(normalized);
+    mixtureOn = shouldUseMixture;
+    final mixture = _player(Stem.mixture);
+    if (!mixtureOn) mixture.setVolume(0);
+    for (final stem in activeStems) {
+      _player(stem).setVolume(mixtureOn ? 0 : getStemVolume(stem));
+    }
+    if (mixtureOn) mixture.setVolume(1);
   }
 }
 

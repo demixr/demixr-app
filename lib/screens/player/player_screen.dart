@@ -65,25 +65,24 @@ class PlayerScreen extends StatelessWidget {
                                   ),
                                 ],
                               )
-                            : LayoutBuilder(
-                                builder: (context, viewport) {
-                                  return FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.topCenter,
-                                    child: SizedBox(
-                                      width: viewport.maxWidth,
-                                      child: const Column(
+                            : const Column(
+                                children: [
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
                                         children: [
                                           PlayerSong(compact: true),
                                           SizedBox(height: 16),
                                           StemSelection(),
-                                          SizedBox(height: 10),
-                                          SongController(),
                                         ],
                                       ),
                                     ),
-                                  );
-                                },
+                                  ),
+                                  SizedBox(height: 10),
+                                  SongController(),
+                                ],
                               ),
                       ),
                     ],
@@ -112,7 +111,10 @@ class _PlayerPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: ColorPalette.outline),
       ),
-      child: Padding(padding: EdgeInsets.all(compact ? 20 : 32), child: child),
+      child: Padding(
+        padding: EdgeInsets.all(compact ? 20 : 32),
+        child: SingleChildScrollView(child: child),
+      ),
     );
   }
 }

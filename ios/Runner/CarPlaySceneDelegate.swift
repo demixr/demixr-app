@@ -8,6 +8,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private let library = CPListTemplate(title: "Library", sections: [])
     private var songs: [[String: String]] = []
     private var page = 0
+    private var mix: [String: Any]?
+    private weak var mixTemplate: CPListTemplate?
+    private weak var presetsTemplate: CPListTemplate?
+    private weak var levelTemplate: CPListTemplate?
+    private var selectedStem: String?
+    private var mixRequest = 0
 
     func templateApplicationScene(
         _ scene: CPTemplateApplicationScene,
@@ -20,14 +26,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         library.emptyViewTitleVariants = ["Loading library…"]
         interfaceController.setRootTemplate(library, animated: false, completion: nil)
         channel?.setMethodCallHandler { [weak self] call, reply in
-            guard call.method == "libraryChanged" else {
+            switch call.method {
+            case "libraryChanged":
+                self?.reloadLibrary()
+            case "mixChanged":
+                self?.reloadMix()
+            default:
                 reply(FlutterMethodNotImplemented)
                 return
             }
-            self?.reloadLibrary()
             reply(nil)
         }
         reloadLibrary()
+        reloadMix()
     }
 
     func templateApplicationScene(
@@ -37,6 +48,154 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         channel?.setMethodCallHandler(nil)
         channel = nil
         controller = nil
+        mix = nil
+        mixTemplate = nil
+        presetsTemplate = nil
+        levelTemplate = nil
+        selectedStem = nil
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons([])
+    }
+
+    private func reloadMix() {
+        mixRequest += 1
+        let request = mixRequest
+        channel?.invokeMethod("getMix", arguments: nil) { [weak self] result in
+            guard let self, self.controller != nil, self.mixRequest == request else { return }
+            let hadMix = self.mix != nil
+            self.mix = result as? [String: Any]
+            if hadMix != (self.mix != nil) {
+                self.updateNowPlayingButtons()
+            }
+            self.updateMixTemplates()
+        }
+    }
+
+    private func updateNowPlayingButtons() {
+        let nowPlaying = CPNowPlayingTemplate.shared
+        guard mix != nil,
+              let mixImage = UIImage(systemName: "slider.horizontal.3"),
+              let karaokeImage = UIImage(systemName: "mic") else {
+            nowPlaying.updateNowPlayingButtons([])
+            return
+        }
+        mixImage.accessibilityLabel = "Mix"
+        karaokeImage.accessibilityLabel = "Karaoke"
+        let karaoke = CPNowPlayingImageButton(image: karaokeImage) { [weak self] _ in
+            guard let self, let song = self.mix?["song"] as? String else { return }
+            self.channel?.invokeMethod("applyMix", arguments: ["song": song, "preset": "karaoke"])
+        }
+        let settings = CPNowPlayingImageButton(image: mixImage) { [weak self] _ in
+            self?.openMix()
+        }
+        nowPlaying.updateNowPlayingButtons([karaoke, settings])
+    }
+
+    private func openMix() {
+        guard let controller, mix != nil else { return }
+        let template = CPListTemplate(title: "Mix", sections: [])
+        template.emptyViewTitleVariants = ["Select a song first"]
+        mixTemplate = template
+        updateMixTemplates()
+        controller.pushTemplate(template, animated: true, completion: nil)
+    }
+
+    private func updateMixTemplates() {
+        guard mixTemplate != nil || presetsTemplate != nil || levelTemplate != nil else { return }
+        guard let mix, let song = mix["song"] as? String else {
+            mixTemplate?.updateSections([])
+            presetsTemplate?.updateSections([])
+            levelTemplate?.updateSections([])
+            return
+        }
+        let selectedPreset = mix["selectedPreset"] as? String
+        let presets = mix["presets"] as? [[String: String]] ?? []
+        let stems = mix["stems"] as? [[String: Any]] ?? []
+
+        if let mixTemplate {
+            let presetItem = CPListItem(
+                text: "Presets",
+                detailText: presets.first { $0["id"] == selectedPreset }?["name"] ?? "Custom"
+            )
+            presetItem.accessoryType = .disclosureIndicator
+            presetItem.handler = { [weak self] _, completion in
+                if let self, let controller = self.controller {
+                    let template = CPListTemplate(title: "Presets", sections: [])
+                    self.presetsTemplate = template
+                    self.updateMixTemplates()
+                    controller.pushTemplate(template, animated: true, completion: nil)
+                }
+                completion()
+            }
+            let stemItems = stems.compactMap { stem -> CPListItem? in
+                guard let id = stem["id"] as? String, let name = stem["name"] as? String,
+                      let percent = stem["percent"] as? Int else { return nil }
+                let item = CPListItem(text: name, detailText: "\(percent)%")
+                item.accessoryType = .disclosureIndicator
+                item.handler = { [weak self] _, completion in
+                    if let self, let controller = self.controller {
+                        let template = CPListTemplate(title: name, sections: [])
+                        self.selectedStem = id
+                        self.levelTemplate = template
+                        self.updateMixTemplates()
+                        controller.pushTemplate(template, animated: true, completion: nil)
+                    }
+                    completion()
+                }
+                return item
+            }
+            mixTemplate.updateSections([CPListSection(items: [presetItem] + stemItems)])
+        }
+
+        if let presetsTemplate {
+            let presetItems = presets.prefix(CPListTemplate.maximumItemCount).compactMap {
+                preset -> CPListItem? in
+                guard let id = preset["id"], let name = preset["name"] else { return nil }
+                return actionItem(
+                    title: name,
+                    selected: id == selectedPreset,
+                    method: "applyMix",
+                    arguments: ["song": song, "preset": id]
+                )
+            }
+            presetsTemplate.updateSections([CPListSection(items: presetItems)])
+        }
+
+        if let levelTemplate {
+            guard let id = selectedStem,
+                  let stem = stems.first(where: { ($0["id"] as? String) == id }),
+                  let current = stem["percent"] as? Int else {
+                levelTemplate.updateSections([])
+                return
+            }
+            let levels = (mix["steps"] as? [Int] ?? []).map { percent in
+                actionItem(
+                    title: "\(percent)%",
+                    selected: percent == current,
+                    method: "setMixLevel",
+                    arguments: ["song": song, "stem": id, "percent": percent]
+                )
+            }
+            levelTemplate.updateSections([
+                CPListSection(items: levels, header: "Current level \(current)%", sectionIndexTitle: nil)
+            ])
+        }
+    }
+
+    private func actionItem(
+        title: String,
+        selected: Bool,
+        method: String,
+        arguments: [String: Any]
+    ) -> CPListItem {
+        let item = CPListItem(text: title, detailText: selected ? "Selected" : nil)
+        item.handler = { [weak self] _, completion in
+            guard let channel = self?.channel else {
+                completion()
+                return
+            }
+            channel.invokeMethod(method, arguments: arguments) { _ in completion() }
+        }
+        return item
     }
 
     private func reloadLibrary() {

@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 
 import '../constants.dart';
+import '../models/mix_preset.dart';
 import '../models/unmixed_song.dart';
+import '../repositories/preferences_repository.dart';
 import '../services/stems_player.dart';
 import '../services/system_media_handler.dart';
 import 'library_provider.dart';
@@ -15,6 +18,9 @@ class PlayerProvider extends ChangeNotifier {
   final LibraryProvider _library;
   final SystemMediaHandler _mediaHandler;
   final StemsPlayer _player;
+  final _preferences = PreferencesRepository();
+  late List<MixPreset> _savedMixes = _preferences.savedMixes;
+  String? _preferredPresetId;
   List<UnmixedSong> _catalog = const [];
   UnmixedSong? _selectedSong;
   int _selectionRequest = 0;
@@ -35,6 +41,8 @@ class PlayerProvider extends ChangeNotifier {
       next: next,
       previous: previous,
       playSong: _playSong,
+      applyMix: applyMix,
+      setMixLevel: setMixLevel,
     );
     _positionSubscription = positionStream.listen((position) {
       if (!isPlaying) return;
@@ -124,6 +132,7 @@ class PlayerProvider extends ChangeNotifier {
       rethrow;
     } finally {
       _mediaHandler.publishSong(_song);
+      _publishMix();
       if (!wasPlaying || _song == null) {
         _publishMediaState();
         notifyListeners();
@@ -230,13 +239,95 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
+  List<MixPreset> get mixPresets => [...MixPreset.originals, ..._savedMixes];
+
+  MixPreset? get currentPreset {
+    final levels = stemVolumes;
+    if (levels.isEmpty) return null;
+    final matches = mixPresets.where((preset) => preset.matches(levels));
+    return matches
+            .where((preset) => preset.id == _preferredPresetId)
+            .firstOrNull ??
+        matches.firstOrNull;
+  }
+
+  Future<void> applyMix(String id, {String? songId}) => _enqueue(() async {
+    if (_song == null || (songId != null && _song?.mixture != songId)) return;
+    final preset = mixPresets.where((preset) => preset.id == id).firstOrNull;
+    if (preset == null) return;
+    _preferredPresetId = preset.id;
+    _player.setStemVolumes({
+      for (final stem in Stem.values)
+        if (stem != Stem.mixture) stem: preset.levelFor(stem),
+    });
+    _mixChanged();
+  });
+
+  Future<void> setMixLevel(String songId, Stem stem, int percent) =>
+      _enqueue(() async {
+        if (_song?.mixture != songId || !MixPreset.steps.contains(percent)) {
+          return;
+        }
+        setStemVolume(stem, percent / 100);
+      });
+
+  Future<void> saveCurrentMix(String name) {
+    final levels = stemVolumes;
+    final trimmed = name.trim();
+    if (levels.isEmpty || trimmed.isEmpty) return Future.value();
+    final preset = MixPreset.saved(trimmed, levels);
+    return _enqueue(() async {
+      final updated = [
+        ..._savedMixes.where((existing) => existing.id != preset.id),
+        preset,
+      ];
+      await _preferences.saveMixes(updated);
+      _savedMixes = updated;
+      _preferredPresetId = preset.id;
+      _mixChanged();
+    });
+  }
+
+  Future<void> deleteSavedMix(String id) => _enqueue(() async {
+    final updated = _savedMixes.where((preset) => preset.id != id).toList();
+    await _preferences.saveMixes(updated);
+    _savedMixes = updated;
+    if (_preferredPresetId == id) _preferredPresetId = null;
+    _mixChanged();
+  });
+
   void toggleStem(Stem stem) {
+    if (!stems.contains(stem)) return;
     _player.toggleStem(stem);
-    notifyListeners();
+    _mixChanged();
   }
 
   void setStemVolume(Stem stem, double volume) {
+    if (!stems.contains(stem)) return;
     _player.setStemVolume(stem, volume);
+    _mixChanged();
+  }
+
+  void _publishMix() {
+    final song = _song;
+    _mediaHandler.publishMix(
+      song == null
+          ? null
+          : PlaybackMix(
+              songId: song.mixture,
+              levels: stemVolumes,
+              presets: mixPresets,
+              selectedPresetId: currentPreset?.id,
+            ),
+    );
+  }
+
+  void _mixChanged() {
+    _publishMix();
+    if (_mediaHandler.playbackState.value.processingState !=
+        AudioProcessingState.buffering) {
+      _publishMediaState();
+    }
     notifyListeners();
   }
 }

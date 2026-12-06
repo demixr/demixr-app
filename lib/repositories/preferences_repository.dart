@@ -4,6 +4,7 @@ import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:path/path.dart' as p;
 
 import '../constants.dart';
+import '../models/mix_preset.dart';
 import '../utils.dart';
 
 /// Repository for the application preferences / settings.
@@ -41,4 +42,16 @@ class PreferencesRepository {
   void setModelPath(String path, String modelName) {
     _box.put(modelName, path);
   }
+
+  List<MixPreset> get savedMixes {
+    final stored = _box.get('savedMixes');
+    return stored is List
+        ? stored.map(MixPreset.fromStorage).whereType<MixPreset>().toList()
+        : [];
+  }
+
+  Future<void> saveMixes(List<MixPreset> presets) => _box.put(
+    'savedMixes',
+    presets.map((preset) => preset.toStorage()).toList(),
+  );
 }
