@@ -108,6 +108,15 @@ Android Auto and Apple CarPlay let you browse saved songs and use the dashboard
 to play, pause, seek, and skip tracks. The dashboard plays the same stem mix as
 the phone.
 
+Open the mix picker in the player to choose Original, Instrumental, Karaoke,
+Vocals Only, Bass & Drums, or a mix you saved. Karaoke leaves the original
+vocals at 20% and keeps the other stems at full volume.
+
+On either dashboard, the microphone applies Karaoke. CarPlay's Mix button
+opens presets and shows each stem's current level. On Android Auto, cycle presets
+or select a stem and cycle its level through 0%, 25%, 50%, 75%, and 100%.
+The car may place some actions in its overflow menu.
+
 Android Auto uses the regular Android build. For CarPlay device builds, enable
 the CarPlay Audio capability for the app ID after Apple approves the entitlement
 and use the matching provisioning profile. Set the iOS Runner target's

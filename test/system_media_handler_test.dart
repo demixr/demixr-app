@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:demixr_app/constants.dart';
+import 'package:demixr_app/models/mix_preset.dart';
 import 'package:demixr_app/models/unmixed_song.dart';
 import 'package:demixr_app/services/carplay_bridge.dart';
 import 'package:demixr_app/services/system_media_handler.dart';
@@ -133,6 +135,7 @@ void main() {
 
     final handler = SystemMediaHandler();
     final played = <String>[];
+    final commands = <Object>[];
     handler.attach(
       play: () async {},
       pause: () async {},
@@ -144,6 +147,9 @@ void main() {
         played.add(id);
         return true;
       },
+      applyMix: (id, {songId}) async => commands.add((songId, id)),
+      setMixLevel: (songId, stem, level) async =>
+          commands.add((songId, stem, level)),
     );
     CarPlayBridge(handler).start();
 
@@ -166,5 +172,43 @@ void main() {
     ]);
     expect(await callFromCar(MethodCall('playSong', newest.mixture)), isTrue);
     expect(played, [newest.mixture]);
+
+    handler.publishMix(
+      PlaybackMix(
+        songId: newest.mixture,
+        levels: const {Stem.vocals: 0.2},
+        presets: MixPreset.originals,
+        selectedPresetId: 'karaoke',
+      ),
+    );
+    final snapshot = await callFromCar(const MethodCall('getMix')) as Map;
+    expect(snapshot['selectedPreset'], 'karaoke');
+    expect(snapshot['stems'], [
+      {'id': 'vocals', 'name': 'Vocals', 'percent': 20},
+    ]);
+    await callFromCar(
+      MethodCall('applyMix', {'song': newest.mixture, 'preset': 'karaoke'}),
+    );
+    await handler.customAction('demixr.setMixLevel', {
+      'song': newest.mixture,
+      'stem': 'vocals',
+      'level': 25,
+    });
+    await callFromCar(
+      MethodCall('setMixLevel', {
+        'song': oldest.mixture,
+        'stem': 'vocals',
+        'percent': 50,
+      }),
+    );
+    await handler.customAction('demixr.setMixLevel', {
+      'song': newest.mixture,
+      'stem': 'guitar',
+      'level': 50,
+    });
+    expect(commands, [
+      (newest.mixture, 'karaoke'),
+      (newest.mixture, Stem.vocals, 25),
+    ]);
   });
 }
