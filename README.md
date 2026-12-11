@@ -2,6 +2,8 @@
 
 > Music source separation on mobile
 
+[Demixr website](https://demixr.github.io/) · [Download the latest release](https://github.com/demixr/demixr-app/releases/latest)
+
 <p align="center">
 	<img src="doc/screens.png" />
 </p>
