@@ -99,7 +99,7 @@ Grab the build for your platform from the [latest GitHub release](https://github
 
 #### Prepare the release IPA
 
-Download `demixr-ios-unsigned.zip` from the [v0.7.0 release](https://github.com/demixr/demixr-app/releases/tag/v0.7.0).
+Download [`demixr-ios-unsigned.zip` from the latest release](https://github.com/demixr/demixr-app/releases/latest/download/demixr-ios-unsigned.zip).
 This build targets arm64 iPhones running iOS 16.0 or later.
 
 1. Extract the ZIP and move `Runner.app` into a new folder named `Payload`.
@@ -151,10 +151,11 @@ IDs that expire after seven days for Personal Teams. Refresh options depend on
 the tool, and other provisioning types have different limits.
 [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account)
 
-The v0.7.0 IPA was sideloaded with AltStore Classic and reached the Welcome screen
-on an iPhone. Separation engines, CarPlay, and the other tools above are untested
-with this release. To test CarPlay on a head unit, sign with Apple's approved
-CarPlay Audio entitlement for the App ID and a matching provisioning profile.
+An IPA packaged this way reached the Welcome screen on an iPhone using AltStore
+Classic. The smoke test covered phone launch. Separation engines, CarPlay, and
+the other tools above remain untested. To test CarPlay on a head unit, sign with
+Apple's approved CarPlay Audio entitlement for the App ID and a matching
+provisioning profile.
 [Apple’s CarPlay requirements](https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development)
 
 #### Build from source
