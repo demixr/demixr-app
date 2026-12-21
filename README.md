@@ -18,9 +18,7 @@
 | -------- | ------- |
 | Android  | :white_check_mark: Downloadable (APK) |
 | macOS    | :white_check_mark: Downloadable (.dmg) |
-| iOS      | :white_check_mark: Implemented & working — not yet on the App Store* |
-
-<sub>*The iOS build is complete and runs on device; publishing to the App Store / TestFlight requires a paid Apple Developer account ($99/yr), so it isn't distributed yet.</sub>
+| iOS      | :white_check_mark: Unsigned device build ([iPhone setup](#ios)) |
 
 
 
@@ -98,11 +96,72 @@ Grab the build for your platform from the [latest GitHub release](https://github
    it launches normally.
 
 ### iOS
-The iOS app is implemented and works on device, but it isn't distributed yet:
-Apple only allows installs via the App Store / TestFlight, which require a paid
-Apple Developer account ($99/yr). It's the same model and engine as the other
-platforms (GPU-accelerated via CoreML) — just not published. To run it today you
-need to build from source with your own Apple account (`flutter run`).
+
+#### Prepare the release IPA
+
+Download `demixr-ios-unsigned.zip` from the [v0.7.0 release](https://github.com/demixr/demixr-app/releases/tag/v0.7.0).
+This build targets arm64 iPhones running iOS 16.0 or later.
+
+1. Extract the ZIP and move `Runner.app` into a new folder named `Payload`.
+2. ZIP the `Payload` folder itself so the archive contains `Payload/Runner.app`
+   at its root. Save the ZIP with an `.ipa` extension, for example `Demixr.ipa`.
+
+On macOS, you can do both steps from an empty folder containing the release ZIP.
+
+```sh
+ditto -x -k demixr-ios-unsigned.zip .
+mkdir Payload
+mv Runner.app Payload/
+ditto -c -k --norsrc --keepParent Payload Demixr.ipa
+```
+
+#### Sign and sideload
+
+The release bundle is unsigned. The tool you choose uses your Apple Account
+to sign the app and obtain a provisioning profile for your iPhone.
+
+- **AltStore Classic** uses AltServer on a Mac or Windows PC. Install AltStore
+  Classic, then import the IPA on the iPhone. Installing and refreshing through
+  AltStore requires a connection to AltServer over USB or the same Wi-Fi network.
+  [macOS setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos) ·
+  [Windows setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) ·
+  [AltServer](https://faq.altstore.io/altstore-classic/altserver)
+- **Sideloadly** is a Mac or Windows desktop alternative. Select the IPA and the
+  connected iPhone in Sideloadly. Optional automatic refresh uses Sideloadly's
+  desktop background process and a phone reachable over USB or configured Wi-Fi.
+  [Setup and refresh requirements](https://sideloadly.io/faq) ·
+  [Sideloadly downloads](https://sideloadly.io/)
+- **SideStore** uses a computer and USB for initial setup with iloader. Once set
+  up, import the IPA in SideStore and refresh it on the iPhone over Wi-Fi with
+  LocalDevVPN connected. [Prerequisites](https://docs.sidestore.io/docs/installation/prerequisites) ·
+  [Setup](https://docs.sidestore.io/docs/installation/install) ·
+  [IPA support](https://docs.sidestore.io/docs/faq)
+
+During USB setup, unlock the iPhone and accept **Trust This Computer** if
+prompted. Follow the tool's setup guide to trust your developer profile under
+**Settings → General → VPN & Device Management** if prompted. Enable
+**Developer Mode** under **Settings → Privacy & Security**, then restart and
+confirm when iOS asks. [Trusting a computer](https://support.apple.com/en-us/109054) ·
+[Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+
+With Apple's free Personal Team provisioning, profiles expire after seven
+days. Refresh the app before it expires or reinstall it with your tool.
+Apple documents a limit of three apps per device and up to ten registered App
+IDs that expire after seven days for Personal Teams. Refresh options depend on
+the tool, and other provisioning types have different limits.
+[Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account)
+
+The v0.7.0 IPA was sideloaded with AltStore Classic and reached the Welcome screen
+on an iPhone. Separation engines, CarPlay, and the other tools above are untested
+with this release. To test CarPlay on a head unit, sign with Apple's approved
+CarPlay Audio entitlement for the App ID and a matching provisioning profile.
+[Apple’s CarPlay requirements](https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development)
+
+#### Build from source
+
+You can also build from source on a Mac with Flutter and Xcode. Connect your
+iPhone, select your Apple account's development team for the Runner target in
+Xcode, and run `flutter run` from the project root.
 
 ### In-car playback
 
