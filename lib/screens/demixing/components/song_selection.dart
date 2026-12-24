@@ -39,7 +39,7 @@ class SongSelection extends StatelessWidget {
       if (defaultTargetPlatform == TargetPlatform.android)
         FittedBox(
           child: Button(
-            'Device music',
+            'All songs',
             icon: const Icon(
               Icons.library_music,
               color: ColorPalette.onPrimary,

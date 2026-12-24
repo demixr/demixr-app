@@ -99,7 +99,7 @@ class _DeviceAudioScreenState extends State<DeviceAudioScreen> {
         backgroundColor: ColorPalette.surface,
         foregroundColor: ColorPalette.onSurface,
         elevation: 0,
-        title: const Text('Device music'),
+        title: const Text('All songs'),
         actions: [
           IconButton(
             onPressed: _loading ? null : _scan,
