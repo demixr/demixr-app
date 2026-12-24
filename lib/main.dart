@@ -5,6 +5,7 @@ import 'package:demixr_app/providers/model_provider.dart';
 import 'package:demixr_app/providers/player_provider.dart';
 import 'package:demixr_app/screens/demixing/demixing_screen.dart';
 import 'package:demixr_app/screens/demixing/processing/processing_screen.dart';
+import 'package:demixr_app/screens/device_audio/device_audio_screen.dart';
 import 'package:demixr_app/screens/download/download_screen.dart';
 import 'package:demixr_app/screens/error/error_screen.dart';
 import 'package:demixr_app/screens/home/home_screen.dart';
@@ -242,6 +243,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           GetPage(
             name: '/demixing/youtube',
             page: () => const YoutubeScreen(),
+            transition: Transition.downToUp,
+          ),
+          GetPage(
+            name: '/demixing/device-audio',
+            page: () => const DeviceAudioScreen(),
             transition: Transition.downToUp,
           ),
           GetPage(

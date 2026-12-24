@@ -7,6 +7,7 @@ import 'package:demixr_app/models/song.dart';
 import 'package:demixr_app/models/song_download.dart';
 import 'package:demixr_app/providers/song_provider.dart';
 import 'package:demixr_app/utils.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/route_manager.dart';
@@ -35,6 +36,26 @@ class SongSelection extends StatelessWidget {
           ),
         ),
       ),
+      if (defaultTargetPlatform == TargetPlatform.android)
+        FittedBox(
+          child: Button(
+            'All songs',
+            icon: const Icon(
+              Icons.library_music,
+              color: ColorPalette.onPrimary,
+              size: 18,
+            ),
+            textSize: 14,
+            onPressed: () =>
+                Get.toNamed('/demixing/device-audio', arguments: provider),
+            padding: const EdgeInsets.only(
+              left: 15,
+              top: 10,
+              right: 15,
+              bottom: 10,
+            ),
+          ),
+        ),
       FittedBox(
         child: Button(
           'Browse files',
