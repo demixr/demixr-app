@@ -6,6 +6,7 @@ import '../models/song.dart';
 import '../models/song_download.dart';
 import '../models/failure/failure.dart';
 import '../models/failure/no_song_selected.dart';
+import '../services/device_audio_service.dart';
 import '../utils.dart';
 
 /// Provider handling the song selection before the demixing.
@@ -35,6 +36,17 @@ class SongProvider extends ChangeNotifier {
         errorSnackbar('Could not load the song', failure.message);
       }
     }, (song) => null);
+
+    notifyListeners();
+  }
+
+  /// Loads a song picked from the scanned device audio library.
+  Future<void> loadFromDeviceTrack(DeviceAudioTrack track) async {
+    _song = await _helper.loadFromDeviceTrack(track);
+
+    _song.leftMap(
+      (failure) => errorSnackbar('Could not load the song', failure.message),
+    );
 
     notifyListeners();
   }

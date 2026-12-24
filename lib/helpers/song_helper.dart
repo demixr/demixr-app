@@ -20,6 +20,7 @@ import '../models/failure/song_conversion_failure.dart';
 import '../models/failure/song_download_failure.dart';
 import '../models/failure/song_load_failure.dart';
 import '../models/failure/song_not_found_on_youtube.dart';
+import '../services/device_audio_service.dart';
 import '../services/song_loader.dart';
 import '../constants.dart';
 import '../utils.dart';
@@ -30,6 +31,7 @@ import '../utils.dart';
 /// to download from Youtube and retrieve the song informations.
 class SongHelper {
   final _service = SongLoader();
+  final _deviceAudioService = DeviceAudioService();
 
   /// Loads a song from the device and retrieve it's title, artists and cover.
   Future<Either<Failure, Song>> loadFromDevice() async {
@@ -37,35 +39,70 @@ class SongHelper {
 
     return file.fold((failure) => Left(failure), (file) async {
       if (file.path == null) return Left(SongLoadFailure());
-
-      File path = File(file.path!);
-      final metadata = _readMetadata(path, getImage: false);
-
-      Tuple2<String, List<String>> songInfos = _getSongInfos(
-        metadata?.title,
-        metadata?.artist != null ? [metadata!.artist!] : null,
-        p.basenameWithoutExtension(file.name),
-      );
-
-      String? coverPath = await _saveCover(path.path, songInfos.value1);
-
-      String newPath;
-      try {
-        newPath = await convertToWav(file.path!);
-      } on ConversionException {
-        return Left(SongConversionFailure());
-      }
-
-      return Right(
-        Song(
-          title: songInfos.value1,
-          artists: songInfos.value2,
-          path: newPath,
-          coverPath: coverPath,
-          duration: metadata?.duration ?? Duration.zero,
-        ),
+      return _loadSongFromFilePath(
+        file.path!,
+        fallbackName: p.basenameWithoutExtension(file.name),
       );
     });
+  }
+
+  /// Loads a song selected from the scanned device audio library.
+  Future<Either<Failure, Song>> loadFromDeviceTrack(
+    DeviceAudioTrack track,
+  ) async {
+    final resolvedPath = await _deviceAudioService.resolveAudioPath(track);
+    return resolvedPath.fold((failure) => Left(failure), (localPath) async {
+      final fallbackName = track.displayName.isNotEmpty
+          ? p.basenameWithoutExtension(track.displayName)
+          : track.title;
+      return _loadSongFromFilePath(
+        localPath,
+        fallbackName: fallbackName,
+        fallbackTitle: track.title,
+        fallbackArtist: track.artist,
+        fallbackDuration: track.duration,
+      );
+    });
+  }
+
+  Future<Either<Failure, Song>> _loadSongFromFilePath(
+    String filePath, {
+    required String fallbackName,
+    String? fallbackTitle,
+    String? fallbackArtist,
+    Duration fallbackDuration = Duration.zero,
+  }) async {
+    final path = File(filePath);
+    final metadata = _readMetadata(path, getImage: false);
+
+    final songInfos = _getSongInfos(
+      metadata?.title ?? fallbackTitle,
+      metadata?.artist != null
+          ? [metadata!.artist!]
+          : (fallbackArtist != null && fallbackArtist != 'Unknown artist'
+                ? [fallbackArtist]
+                : null),
+      fallbackName,
+    );
+
+    final coverPath = await _saveCover(path.path, songInfos.value1);
+
+    String newPath;
+    try {
+      newPath = await convertToWav(filePath);
+    } on ConversionException {
+      return Left(SongConversionFailure());
+    }
+
+    return Right(
+      Song(
+        title: songInfos.value1,
+        artists: songInfos.value2,
+        path: newPath,
+        coverPath: coverPath,
+        duration: metadata?.duration ?? fallbackDuration,
+      ),
+    );
   }
 
   /// Reads the audio metadata for the file at [path], returning `null` if the
