@@ -39,11 +39,6 @@ jobs:
             n=$((n+1)); [ $n -ge 3 ] && exit 1
             echo "::warning::build failed (likely prebuilt download); retry $n"; sleep 20
           done
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: demixr-android-apk
-          path: build/app/outputs/flutter-apk/*.apk
       - uses: ncipollo/release-action@v1
         if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
